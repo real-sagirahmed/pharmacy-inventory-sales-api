@@ -1,0 +1,709 @@
+{
+  "info": {
+    "_postman_id": "d4c81e90-5b12-4c7a-8e33-99b4f1a2c302",
+    "name": "Pharmacy Inventory & Sales REST API (V1.0)",
+    "description": "End-to-end Postman suite covering Auth & RBAC (Admin/Manager/Cashier), Master Catalog & Medicines, Suppliers & Customers, Purchase Draft/GRN Receive with FreeQuantity costing, Batch & Stock Ledger, FEFO POS Sales with Idempotency-Key, Payments, Sale Returns, and Financial Reports.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Authentication & Admin RBAC",
+      "item": [
+        {
+          "name": "Register Manager Candidate (201 - Cashier Assigned)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const stamp = Date.now();",
+                  "pm.environment.set('managerEmail', 'manager.' + stamp + '@pharmacy.local');",
+                  "pm.environment.set('cashierEmail', 'cashier.' + stamp + '@pharmacy.local');",
+                  "pm.environment.set('saleIdempotencyKey', 'POS-' + stamp);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.test('Mass assignment ignored; Cashier assigned', () => pm.expect(json.user.role).to.eql('Cashier'));",
+                  "pm.environment.set('managerId', json.user.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Pharmacy Manager\",\n  \"email\": \"{{managerEmail}}\",\n  \"password\": \"Password123!\",\n  \"confirmPassword\": \"Password123!\",\n  \"role\": \"Admin\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth", "register"] }
+          }
+        },
+        {
+          "name": "Register Cashier (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('cashierId', pm.response.json().user.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Counter Cashier\",\n  \"email\": \"{{cashierEmail}}\",\n  \"password\": \"Password123!\",\n  \"confirmPassword\": \"Password123!\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth", "register"] }
+          }
+        },
+        {
+          "name": "Login Bootstrap Admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('adminToken', pm.response.json().accessToken);",
+                  "const xsrf = pm.cookies.get('XSRF-TOKEN');",
+                  "if (xsrf) pm.environment.set('xsrfToken', xsrf);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Admin Promote User to Manager (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"role\": \"Manager\"\n}" },
+            "url": { "raw": "{{baseUrl}}/admin/users/{{managerId}}/role", "host": ["{{baseUrl}}"], "path": ["admin", "users", "{{managerId}}", "role"] }
+          }
+        },
+        {
+          "name": "Login Manager (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Role is Manager', () => pm.expect(json.user.role).to.eql('Manager'));",
+                  "pm.environment.set('managerToken', json.accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{managerEmail}}\",\n  \"password\": \"Password123!\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Login Cashier (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('cashierToken', pm.response.json().accessToken);",
+                  "const xsrf = pm.cookies.get('XSRF-TOKEN');",
+                  "if (xsrf) pm.environment.set('xsrfToken', xsrf);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{cashierEmail}}\",\n  \"password\": \"Password123!\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Refresh Cashier Session via Cookie + CSRF (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('cashierToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-XSRF-TOKEN", "value": "{{xsrfToken}}" }],
+            "url": { "raw": "{{baseUrl}}/auth/refresh", "host": ["{{baseUrl}}"], "path": ["auth", "refresh"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Catalog, Suppliers & Customers",
+      "item": [
+        {
+          "name": "Create Category (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('categoryId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Analgesic {{$timestamp}}\",\n  \"description\": \"Pain relief medicines\"\n}" },
+            "url": { "raw": "{{baseUrl}}/categories", "host": ["{{baseUrl}}"], "path": ["categories"] }
+          }
+        },
+        {
+          "name": "Create Generic Name (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('genericNameId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Paracetamol {{$timestamp}}\",\n  \"description\": \"Acetaminophen\"\n}" },
+            "url": { "raw": "{{baseUrl}}/generic-names", "host": ["{{baseUrl}}"], "path": ["generic-names"] }
+          }
+        },
+        {
+          "name": "Create Manufacturer (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('manufacturerId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Beximco Pharma {{$timestamp}}\",\n  \"country\": \"Bangladesh\",\n  \"contactInfo\": \"+8802999999\"\n}" },
+            "url": { "raw": "{{baseUrl}}/manufacturers", "host": ["{{baseUrl}}"], "path": ["manufacturers"] }
+          }
+        },
+        {
+          "name": "Create Unit (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('unitId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Tablet {{$timestamp}}\",\n  \"abbreviation\": \"TAB-{{$timestamp}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/units", "host": ["{{baseUrl}}"], "path": ["units"] }
+          }
+        },
+        {
+          "name": "Create Medicine (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('medicineId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Napa 500mg {{$timestamp}}\",\n  \"sku\": \"MED-{{$timestamp}}\",\n  \"categoryId\": {{categoryId}},\n  \"genericNameId\": {{genericNameId}},\n  \"manufacturerId\": {{manufacturerId}},\n  \"unitId\": {{unitId}},\n  \"barcode\": \"890{{$timestamp}}\",\n  \"reorderLevel\": 20\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/medicines", "host": ["{{baseUrl}}"], "path": ["medicines"] }
+          }
+        },
+        {
+          "name": "Create Supplier (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('supplierId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Dhaka Pharma Distributors\",\n  \"contactPerson\": \"Karim Rahman\",\n  \"phone\": \"+88017{{$timestamp}}\",\n  \"email\": \"sales@dhakapharma.local\",\n  \"address\": \"Motijheel, Dhaka\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/suppliers", "host": ["{{baseUrl}}"], "path": ["suppliers"] }
+          }
+        },
+        {
+          "name": "Create Customer (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('customerId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Walk-in Regular Customer\",\n  \"phone\": \"+88018{{$timestamp}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/customers", "host": ["{{baseUrl}}"], "path": ["customers"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Purchases & Inventory",
+      "item": [
+        {
+          "name": "Create Purchase Draft with 2 Batches (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.test('Status is Draft', () => pm.expect(json.status).to.eql('Draft'));",
+                  "pm.environment.set('purchaseId', json.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"supplierInvoiceNumber\": \"SUP-INV-{{$timestamp}}\",\n  \"purchaseDate\": \"2026-11-26T09:00:00Z\",\n  \"discountAmount\": 50,\n  \"taxAmount\": 0,\n  \"items\": [\n    {\n      \"medicineId\": {{medicineId}},\n      \"batchNumber\": \"BATCH-LATER\",\n      \"quantity\": 50,\n      \"freeQuantity\": 5,\n      \"unitCost\": 10.00,\n      \"sellingPrice\": 15.00,\n      \"manufacturingDate\": \"2026-10-01\",\n      \"expiryDate\": \"2028-06-30\"\n    },\n    {\n      \"medicineId\": {{medicineId}},\n      \"batchNumber\": \"BATCH-FEFO-FIRST\",\n      \"quantity\": 20,\n      \"freeQuantity\": 0,\n      \"unitCost\": 9.50,\n      \"sellingPrice\": 15.00,\n      \"manufacturingDate\": \"2026-09-01\",\n      \"expiryDate\": \"2027-02-15\"\n    }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/purchases", "host": ["{{baseUrl}}"], "path": ["purchases"] }
+          }
+        },
+        {
+          "name": "Receive Purchase & Generate GRN (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('75 units received (50+5+20)', () => pm.expect(json.totalReceivedQuantity).to.eql(75));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"receivedAt\": \"2026-11-26T10:00:00Z\"\n}" },
+            "url": { "raw": "{{baseUrl}}/purchases/{{purchaseId}}/receive", "host": ["{{baseUrl}}"], "path": ["purchases", "{{purchaseId}}", "receive"] }
+          }
+        },
+        {
+          "name": "Re-Receive Same Purchase Blocked (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('409 Conflict', () => pm.response.to.have.status(409));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": { "raw": "{{baseUrl}}/purchases/{{purchaseId}}/receive", "host": ["{{baseUrl}}"], "path": ["purchases", "{{purchaseId}}", "receive"] }
+          }
+        },
+        {
+          "name": "Get Batches for Medicine (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().items;",
+                  "pm.test('Earliest expiry batch listed first', () => pm.expect(items[0].batchNumber).to.eql('BATCH-FEFO-FIRST'));",
+                  "pm.environment.set('batchId', items[0].id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/batches?medicineId={{medicineId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["inventory", "batches"],
+              "query": [{ "key": "medicineId", "value": "{{medicineId}}" }]
+            }
+          }
+        },
+        {
+          "name": "Get Near Expiry Batches (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/inventory/near-expiry?days=120",
+              "host": ["{{baseUrl}}"],
+              "path": ["inventory", "near-expiry"],
+              "query": [{ "key": "days", "value": "120" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Sales, FEFO, Payments & Returns",
+      "item": [
+        {
+          "name": "Create FEFO Sale Across 2 Batches (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.test('GrandTotal calculated server-side', () => pm.expect(json.grandTotal).to.eql(360));",
+                  "pm.test('PaymentStatus is PartiallyPaid', () => pm.expect(json.paymentStatus).to.eql('PartiallyPaid'));",
+                  "pm.environment.set('saleId', json.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" },
+              { "key": "Idempotency-Key", "value": "{{saleIdempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"discountAmount\": 15,\n  \"items\": [\n    { \"medicineId\": {{medicineId}}, \"quantity\": 25 }\n  ],\n  \"payments\": [\n    { \"method\": \"Cash\", \"amount\": 200 }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/sales", "host": ["{{baseUrl}}"], "path": ["sales"] }
+          }
+        },
+        {
+          "name": "Replay Sale with Same Idempotency-Key (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK Replay', () => pm.response.to.have.status(200));",
+                  "pm.test('Same Sale ID returned', () => pm.expect(pm.response.json().id).to.eql(Number(pm.environment.get('saleId'))));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" },
+              { "key": "Idempotency-Key", "value": "{{saleIdempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": {{customerId}},\n  \"discountAmount\": 15,\n  \"items\": [\n    { \"medicineId\": {{medicineId}}, \"quantity\": 25 }\n  ],\n  \"payments\": [\n    { \"method\": \"Cash\", \"amount\": 200 }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/sales", "host": ["{{baseUrl}}"], "path": ["sales"] }
+          }
+        },
+        {
+          "name": "Verify FEFO Batch Allocations (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const allocs = pm.response.json();",
+                  "pm.test('Split across 2 batches FEFO', () => { pm.expect(allocs.length).to.eql(2); pm.expect(allocs[0].quantity).to.eql(20); pm.expect(allocs[1].quantity).to.eql(5); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }],
+            "url": { "raw": "{{baseUrl}}/sales/{{saleId}}/allocations", "host": ["{{baseUrl}}"], "path": ["sales", "{{saleId}}", "allocations"] }
+          }
+        },
+        {
+          "name": "Settle Remaining Sale Due (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('PaymentStatus is Paid', () => pm.expect(pm.response.json().paymentStatus).to.eql('Paid'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{cashierToken}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"method\": \"Card\",\n  \"amount\": 160,\n  \"referenceNumber\": \"POS-CARD-9001\"\n}" },
+            "url": { "raw": "{{baseUrl}}/sales/{{saleId}}/payments", "host": ["{{baseUrl}}"], "path": ["sales", "{{saleId}}", "payments"] }
+          }
+        },
+        {
+          "name": "Manager Process Partial Sale Return (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('SaleStatus is PartiallyReturned', () => pm.expect(pm.response.json().saleStatus).to.eql('PartiallyReturned'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{managerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Customer returned 5 tablets\",\n  \"items\": [{ \"medicineId\": {{medicineId}}, \"quantity\": 5 }],\n  \"refundMethod\": \"Cash\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/sales/{{saleId}}/returns", "host": ["{{baseUrl}}"], "path": ["sales", "{{saleId}}", "returns"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Reports & Security",
+      "item": [
+        {
+          "name": "Cashier Blocked from Profit/Loss Report (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('403 Forbidden', () => pm.response.to.have.status(403));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }],
+            "url": { "raw": "{{baseUrl}}/reports/profit-loss", "host": ["{{baseUrl}}"], "path": ["reports", "profit-loss"] }
+          }
+        },
+        {
+          "name": "Manager Profit/Loss Report (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('GrossProfit present', () => pm.expect(pm.response.json()).to.have.property('grossProfit'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/reports/profit-loss", "host": ["{{baseUrl}}"], "path": ["reports", "profit-loss"] }
+          }
+        },
+        {
+          "name": "Manager Inventory Valuation (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/reports/inventory-valuation", "host": ["{{baseUrl}}"], "path": ["reports", "inventory-valuation"] }
+          }
+        },
+        {
+          "name": "Manager Dashboard Summary (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/reports/dashboard", "host": ["{{baseUrl}}"], "path": ["reports", "dashboard"] }
+          }
+        },
+        {
+          "name": "Admin Audit Logs (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": { "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"], "type": "text/javascript" }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": { "raw": "{{baseUrl}}/admin/audit-logs", "host": ["{{baseUrl}}"], "path": ["admin", "audit-logs"] }
+          }
+        }
+      ]
+    }
+  ]
+}
