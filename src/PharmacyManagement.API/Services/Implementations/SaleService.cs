@@ -910,9 +910,10 @@ public sealed class SaleService(
                 .FromSqlInterpolated($@"
                     SELECT * FROM Batches WITH (UPDLOCK, ROWLOCK)
                     WHERE MedicineId = {medicineId}
-                      AND AvailableQuantity > 0
-                    ORDER BY ExpiryDate ASC, Id ASC")
+                      AND AvailableQuantity > 0")
                 .AsNoTracking()
+                .OrderBy(b => b.ExpiryDate)
+                .ThenBy(b => b.Id)
                 .Select(b => new FefoCandidateBatch(
                     b.Id,
                     b.BatchNumber,
